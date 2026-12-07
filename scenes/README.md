@@ -107,6 +107,18 @@ ACES filmic tone mapping.
 |-------|------|---------|-------------|
 | `exposure` | float | 1.0 | Exposure multiplier |
 
+### `fxaa` — Fast Approximate Anti-Aliasing
+
+Single-pass FXAA on an LDR image. Place it after `tonemap` and before `blit`; it needs an upstream pass and warns if the input is not `R8G8B8A8_UNORM`. Output has the input's size. Disable it with the pass-level `"enabled": false` (next to `type`), which forwards the input unchanged.
+
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `reduce_min` | float | 1/128 (0.0078125) | Lower bound of the edge direction scale; avoids division by zero in flat regions. Must be >= 0 |
+| `reduce_mul` | float | 1/8 (0.125) | Attenuates the edge direction by the local mean luminance. Must be >= 0 |
+| `span_max` | float | 8.0 | Maximum sample span along the edge, in pixels. Must be >= 1 |
+
+A wrong JSON type or an out-of-range value stops startup with an error naming the field.
+
 ### `blit` — Blit to Swapchain
 
 Copies the pipeline result to the swapchain for display. No parameters. Should be the last pass.
@@ -143,6 +155,7 @@ Passes that load a scene accept a `scene` object in `params`:
 |--------|----------|
 | `ray_tracing.json` | ray_tracing -> tonemap -> blit |
 | `path_tracing.json` | path_tracing -> taa -> bilateral -> tonemap -> blit |
+| `path_tracing_fxaa.json` | path_tracing -> tonemap -> fxaa -> blit |
 | `light_tracing.json` | light_tracing -> taa -> tonemap -> blit |
 | `wavefront_pt.json` | wavefront_pt -> taa -> bilateral -> tonemap -> blit |
 | `branch_pt.json` | branch_pt -> taa -> tonemap -> blit |

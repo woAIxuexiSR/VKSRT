@@ -1,0 +1,20 @@
+{
+  "scene": {
+    "type": "cornell_box"
+  },
+  "passes": [
+    {
+      "type": "path_tracing"
+    },
+    { "type": "tonemap" },
+    {
+      "type": "fxaa",
+      "params": {
+        "reduce_min": 0.0078125,
+        "reduce_mul": 0.125,
+        "span_max": 8.0
+      }
+    },
+    { "type": "blit" }
+  ]
+}
