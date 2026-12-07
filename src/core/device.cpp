@@ -162,6 +162,24 @@ void Device::pickPhysicalDevice()
     deviceFeatures2AS.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
     deviceFeatures2AS.pNext = &physicalDeviceASFeatures;
     vkGetPhysicalDeviceFeatures2(physicalDevice, &deviceFeatures2AS);
+
+    physicalDeviceSubgroupSizeControlProperties = {};
+    physicalDeviceSubgroupSizeControlProperties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_PROPERTIES;
+    physicalDeviceSubgroupProperties = {};
+    physicalDeviceSubgroupProperties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES;
+    physicalDeviceSubgroupProperties.pNext = &physicalDeviceSubgroupSizeControlProperties;
+    VkPhysicalDeviceProperties2 deviceProperties2Subgroup{};
+    deviceProperties2Subgroup.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+    deviceProperties2Subgroup.pNext = &physicalDeviceSubgroupProperties;
+    vkGetPhysicalDeviceProperties2(physicalDevice, &deviceProperties2Subgroup);
+    physicalDeviceSubgroupProperties.pNext = nullptr;
+
+    supportedSubgroupSizeControlFeatures = {};
+    supportedSubgroupSizeControlFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_FEATURES;
+    VkPhysicalDeviceFeatures2 deviceFeatures2Subgroup{};
+    deviceFeatures2Subgroup.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+    deviceFeatures2Subgroup.pNext = &supportedSubgroupSizeControlFeatures;
+    vkGetPhysicalDeviceFeatures2(physicalDevice, &deviceFeatures2Subgroup);
 }
 
 void Device::createLogicalDevice()
@@ -222,11 +240,23 @@ void Device::createLogicalDevice()
     vulkan11Features.shaderDrawParameters = VK_TRUE;
     vulkan11Features.pNext = &bufferDeviceAddressFeatures;
 
+    // Vulkan 1.3 core struct; enable only what the physical device reports as supported.
+    // Not VkPhysicalDeviceVulkan13Features: sync2/dynamicRendering single structs are already in the chain.
+    VkPhysicalDeviceSubgroupSizeControlFeatures subgroupSizeControlFeatures{};
+    subgroupSizeControlFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_FEATURES;
+    subgroupSizeControlFeatures.subgroupSizeControl = supportedSubgroupSizeControlFeatures.subgroupSizeControl;
+    subgroupSizeControlFeatures.computeFullSubgroups = supportedSubgroupSizeControlFeatures.computeFullSubgroups;
+    subgroupSizeControlFeatures.pNext = &vulkan11Features;
+
+    VkPhysicalDeviceFeatures supportedFeatures;
+    vkGetPhysicalDeviceFeatures(physicalDevice, &supportedFeatures);
+
     VkPhysicalDeviceFeatures deviceFeatures{};
     deviceFeatures.samplerAnisotropy = VK_TRUE;
     deviceFeatures.shaderStorageImageReadWithoutFormat = VK_TRUE;
     deviceFeatures.shaderStorageImageWriteWithoutFormat = VK_TRUE;
     deviceFeatures.shaderInt64 = VK_TRUE;
+    deviceFeatures.shaderStorageImageExtendedFormats = supportedFeatures.shaderStorageImageExtendedFormats;
 
     VkDeviceCreateInfo createInfo{};
     createInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
@@ -235,7 +265,7 @@ void Device::createLogicalDevice()
     createInfo.pQueueCreateInfos = queueCreateInfos.data();
 
     createInfo.pEnabledFeatures = &deviceFeatures;
-    createInfo.pNext = &vulkan11Features;
+    createInfo.pNext = &subgroupSizeControlFeatures;
 
     createInfo.enabledExtensionCount = static_cast<uint32_t>(deviceExtensions.size());
     createInfo.ppEnabledExtensionNames = deviceExtensions.data();
@@ -250,6 +280,10 @@ void Device::createLogicalDevice()
 
     if (vkCreateDevice(physicalDevice, &createInfo, nullptr, &device) != VK_SUCCESS)
         throw std::runtime_error("failed to create logical device!");
+
+    enabledSubgroupSizeControlFeatures = subgroupSizeControlFeatures;
+    enabledSubgroupSizeControlFeatures.pNext = nullptr;
+    shaderStorageImageExtendedFormatsEnabled = deviceFeatures.shaderStorageImageExtendedFormats == VK_TRUE;
 
     vkGetDeviceQueue(device, queueFamilyIndices.graphicsFamily.value(), 0, &graphicsQueue);
     vkGetDeviceQueue(device, queueFamilyIndices.presentFamily.value(), 0, &presentQueue);

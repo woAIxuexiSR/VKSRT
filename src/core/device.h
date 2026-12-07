@@ -60,6 +60,11 @@ private:
     VkPhysicalDeviceRayTracingPipelinePropertiesKHR physicalDeviceRTPipelineProperties;
     VkPhysicalDeviceAccelerationStructurePropertiesKHR physicalDeviceASProperties;
     VkPhysicalDeviceAccelerationStructureFeaturesKHR physicalDeviceASFeatures;
+    VkPhysicalDeviceSubgroupProperties physicalDeviceSubgroupProperties{};
+    VkPhysicalDeviceSubgroupSizeControlProperties physicalDeviceSubgroupSizeControlProperties{};
+    VkPhysicalDeviceSubgroupSizeControlFeatures supportedSubgroupSizeControlFeatures{};
+    VkPhysicalDeviceSubgroupSizeControlFeatures enabledSubgroupSizeControlFeatures{};
+    bool shaderStorageImageExtendedFormatsEnabled = false;
 
     QueueFamilyIndices queueFamilyIndices;
     VkQueue graphicsQueue;
@@ -102,6 +107,11 @@ public:
     VkPhysicalDeviceRayTracingPipelinePropertiesKHR getPhysicalDeviceRTPipelineProperties() const { return physicalDeviceRTPipelineProperties; }
     VkPhysicalDeviceAccelerationStructurePropertiesKHR getPhysicalDeviceASProperties() const { return physicalDeviceASProperties; }
     VkPhysicalDeviceAccelerationStructureFeaturesKHR getPhysicalDeviceASFeatures() const { return physicalDeviceASFeatures; }
+    VkPhysicalDeviceSubgroupProperties getSubgroupProperties() const { return physicalDeviceSubgroupProperties; }
+    VkPhysicalDeviceSubgroupSizeControlProperties getSubgroupSizeControlProperties() const { return physicalDeviceSubgroupSizeControlProperties; }
+    // Values actually enabled at vkCreateDevice (each field is VK_TRUE only if the physical device supports it).
+    VkPhysicalDeviceSubgroupSizeControlFeatures getSubgroupSizeControlFeatures() const { return enabledSubgroupSizeControlFeatures; }
+    bool isShaderStorageImageExtendedFormatsEnabled() const { return shaderStorageImageExtendedFormatsEnabled; }
 
     SwapChainSupportDetails getSwapChainSupport() const { return querySwapChainSupport(physicalDevice); }
     QueueFamilyIndices findPhysicalQueueFamilies() const { return findQueueFamilies(physicalDevice); }

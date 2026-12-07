@@ -66,7 +66,11 @@ public:
     static void destroyPipelineCache(Device &device);
 };
 
-// Graphics pipeline: single slang spv with vertex + fragment entry points
+// Graphics pipeline: single slang spv with vertex + fragment entry points.
+// _depthAttachment = true (default): depth test LESS with depth writes against a depth attachment
+// of Device::findDepthFormat(). false: no depth attachment (depthAttachmentFormat UNDEFINED in the
+// dynamic rendering info, depth test and writes off), for passes that begin rendering with color
+// attachments only.
 class GraphicsPipeline : public Pipeline
 {
 protected:
@@ -78,6 +82,7 @@ protected:
     std::vector<VkFormat> targetFormat;
     VkPrimitiveTopology topology;
     uint32_t pushConstantSize;
+    bool depthAttachment;
 
     void createPipeline() override;
 
@@ -90,31 +95,42 @@ public:
                      const std::string &_vertexEntry = "vertexMain",
                      const std::string &_fragmentEntry = "fragmentMain",
                      VkPrimitiveTopology _topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
-                     size_t _pushConstantSize = 0)
+                     size_t _pushConstantSize = 0,
+                     bool _depthAttachment = true)
         : Pipeline(_d, _cnt, bindings), spvPath(_spvPath),
           vertexEntry(_vertexEntry), fragmentEntry(_fragmentEntry),
           bindingDescriptions(binding), attributeDescriptions(attributes), targetFormat(_targetFormat),
-          topology(_topology), pushConstantSize((uint32_t)_pushConstantSize) { createPipeline(); }
+          topology(_topology), pushConstantSize((uint32_t)_pushConstantSize),
+          depthAttachment(_depthAttachment) { createPipeline(); }
 
     void bindPipeline(VkCommandBuffer commandBuffer) override;
     void bindDescriptorSets(VkCommandBuffer commandBuffer, int currentFrame) override;
     void pushConstants(VkCommandBuffer commandBuffer, void *data);
 };
 
-// Compute pipeline: single slang compute shader
+// Compute pipeline: slang compute shader, optionally one entry of a multi-entry spv.
+// _requiredSubgroupSize = 0 leaves the subgroup size unspecified. The caller must have enabled
+// subgroupSizeControl / computeFullSubgroups before passing non-default subgroup arguments.
 class ComputePipeline : public Pipeline
 {
 protected:
     std::string computeSpvPath;
     uint32_t pushConstantSize;
+    std::string computeEntry;
+    uint32_t requiredSubgroupSize;
+    bool requireFullSubgroups;
 
     void createPipeline() override;
 
 public:
     ComputePipeline(Device &_d, uint32_t _cnt, const std::vector<DescriptorLayoutBinding> &bindings,
-                    const std::string &_computeSpvPath, size_t _pushConstantSize = 0)
+                    const std::string &_computeSpvPath, size_t _pushConstantSize = 0,
+                    const std::string &_computeEntry = "main",
+                    uint32_t _requiredSubgroupSize = 0,
+                    bool _requireFullSubgroups = false)
         : Pipeline(_d, _cnt, bindings), computeSpvPath(_computeSpvPath),
-          pushConstantSize((uint32_t)_pushConstantSize) { createPipeline(); }
+          pushConstantSize((uint32_t)_pushConstantSize), computeEntry(_computeEntry),
+          requiredSubgroupSize(_requiredSubgroupSize), requireFullSubgroups(_requireFullSubgroups) { createPipeline(); }
 
     void bindPipeline(VkCommandBuffer commandBuffer) override;
     void bindDescriptorSets(VkCommandBuffer commandBuffer, int currentFrame) override;

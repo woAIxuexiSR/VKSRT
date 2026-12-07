@@ -3,24 +3,69 @@
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
 
+#include <stdexcept>
+#include <string>
+
 ImageResource::ImageResource(Device &_d, VkFormat _f, VkExtent2D _e, VkImageUsageFlags usage,
-                             VkImageAspectFlags _aspectMask, VkBool32 compareEnable, VkCompareOp compareOp)
-    : device(_d), format(_f), extent(_e), aspectMask(_aspectMask)
+                             VkImageAspectFlags _aspectMask, VkBool32 compareEnable, VkCompareOp compareOp,
+                             uint32_t _mipLevels)
+    : device(_d), format(_f), extent(_e), aspectMask(_aspectMask), mipLevels(_mipLevels)
 {
-    device.createImage(extent.width, extent.height, 1, 1, VK_SAMPLE_COUNT_1_BIT,
+    if (mipLevels == 0)
+        throw std::invalid_argument("ImageResource: mipLevels must be at least 1");
+
+    device.createImage(extent.width, extent.height, mipLevels, 1, VK_SAMPLE_COUNT_1_BIT,
                        format, VK_IMAGE_TILING_OPTIMAL, usage,
                        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, image, imageMemory);
 
-    imageView = device.createImageView(image, VK_IMAGE_VIEW_TYPE_2D, format, aspectMask, 1);
+    imageView = device.createImageView(image, VK_IMAGE_VIEW_TYPE_2D, format, aspectMask, mipLevels);
     sampler = device.createSampler(VK_FILTER_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT, compareEnable, compareOp);
+
+    mipImageViews.assign(mipLevels, VK_NULL_HANDLE);
 }
 
 ImageResource::~ImageResource()
 {
+    for (VkImageView view : mipImageViews)
+    {
+        if (view != VK_NULL_HANDLE)
+            vkDestroyImageView(device.getDevice(), view, nullptr);
+    }
     vkDestroySampler(device.getDevice(), sampler, nullptr);
     vkDestroyImageView(device.getDevice(), imageView, nullptr);
     vkDestroyImage(device.getDevice(), image, nullptr);
     vkFreeMemory(device.getDevice(), imageMemory, nullptr);
+}
+
+VkImageView ImageResource::getMipImageView(uint32_t level)
+{
+    if (level >= mipLevels)
+        throw std::out_of_range("ImageResource::getMipImageView: level " + std::to_string(level) +
+                                " out of range (mipLevels = " + std::to_string(mipLevels) + ")");
+
+    VkImageView &view = mipImageViews[level];
+    if (view != VK_NULL_HANDLE)
+        return view;
+
+    // Device::createImageView always starts at mip 0, so build the single-level view here.
+    VkImageViewCreateInfo viewInfo{};
+    viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    viewInfo.image = image;
+    viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    viewInfo.format = format;
+    viewInfo.subresourceRange.aspectMask = aspectMask;
+    viewInfo.subresourceRange.baseMipLevel = level;
+    viewInfo.subresourceRange.levelCount = 1;
+    viewInfo.subresourceRange.baseArrayLayer = 0;
+    viewInfo.subresourceRange.layerCount = 1;
+
+    if (vkCreateImageView(device.getDevice(), &viewInfo, nullptr, &view) != VK_SUCCESS)
+    {
+        view = VK_NULL_HANDLE;
+        throw std::runtime_error("ImageResource::getMipImageView: failed to create image view!");
+    }
+
+    return view;
 }
 
 StorageBufferResource::StorageBufferResource(Device &_d, VkDeviceSize _s, VkBufferUsageFlags usage)

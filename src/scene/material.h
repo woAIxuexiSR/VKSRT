@@ -36,6 +36,16 @@ struct LightTriangle
 };
 static_assert(sizeof(LightTriangle) == 20, "LightTriangle must be 20 bytes to match Slang layout");
 
+// CPU-side world-space copy of one emissive triangle. Entry i corresponds to entry i of the
+// GPU LightTriangle buffer (for i < getLightCount()). CPU only: never uploaded, so it has no
+// Slang mirror and no layout constraint.
+struct WorldLightTriangle
+{
+    glm::vec3 v0, v1, v2; // world-space vertices (instanceTransforms applied)
+    float area;           // world-space surface area
+    glm::vec3 radiance;   // emission.rgb * emission.a (same formula as path_tracing.slang)
+};
+
 // Scene-wide surface-triangle sampling table: one entry per non-emissive, non-delta
 // triangle, in cumulative-area order. Used by Neural Radiosity to sample surface
 // points area-weighted via binary search on cumArea.

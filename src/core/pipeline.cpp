@@ -260,8 +260,8 @@ void GraphicsPipeline::createPipeline()
 
     VkPipelineDepthStencilStateCreateInfo depthStencil{};
     depthStencil.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-    depthStencil.depthTestEnable = VK_TRUE;
-    depthStencil.depthWriteEnable = VK_TRUE;
+    depthStencil.depthTestEnable = depthAttachment ? VK_TRUE : VK_FALSE;
+    depthStencil.depthWriteEnable = depthAttachment ? VK_TRUE : VK_FALSE;
     depthStencil.depthCompareOp = VK_COMPARE_OP_LESS;
     depthStencil.depthBoundsTestEnable = VK_FALSE;
     depthStencil.stencilTestEnable = VK_FALSE;
@@ -325,7 +325,7 @@ void GraphicsPipeline::createPipeline()
     pipelineRenderingInfo.viewMask = 0;
     pipelineRenderingInfo.colorAttachmentCount = static_cast<uint32_t>(targetFormat.size());
     pipelineRenderingInfo.pColorAttachmentFormats = targetFormat.data();
-    pipelineRenderingInfo.depthAttachmentFormat = device.findDepthFormat();
+    pipelineRenderingInfo.depthAttachmentFormat = depthAttachment ? device.findDepthFormat() : VK_FORMAT_UNDEFINED;
     pipelineRenderingInfo.stencilAttachmentFormat = VK_FORMAT_UNDEFINED;
     pipelineInfo.pNext = &pipelineRenderingInfo;
 
@@ -364,7 +364,16 @@ void ComputePipeline::createPipeline()
     computeShaderStageInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     computeShaderStageInfo.stage = VK_SHADER_STAGE_COMPUTE_BIT;
     computeShaderStageInfo.module = computeShaderModule;
-    computeShaderStageInfo.pName = "main";
+    computeShaderStageInfo.pName = computeEntry.c_str();
+
+    // Must outlive vkCreateComputePipelines below; only chained when a size is requested.
+    VkPipelineShaderStageRequiredSubgroupSizeCreateInfo subgroupSizeInfo{};
+    subgroupSizeInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO;
+    subgroupSizeInfo.requiredSubgroupSize = requiredSubgroupSize;
+    if (requiredSubgroupSize != 0)
+        computeShaderStageInfo.pNext = &subgroupSizeInfo;
+    if (requireFullSubgroups)
+        computeShaderStageInfo.flags |= VK_PIPELINE_SHADER_STAGE_CREATE_REQUIRE_FULL_SUBGROUPS_BIT;
 
     VkPipelineLayoutCreateInfo pipelineLayoutInfo{};
     pipelineLayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;

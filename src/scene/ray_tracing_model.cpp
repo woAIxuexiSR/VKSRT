@@ -24,6 +24,7 @@ uint32_t RayTracingModel::alignedSize(uint32_t value, uint32_t alignment)
 void RayTracingModel::buildLightBuffer()
 {
     std::vector<LightTriangle> lights;
+    worldLightTriangles.clear();
 
     for (size_t meshIdx = 0; meshIdx < hitSBTRecords.size(); meshIdx++)
     {
@@ -40,6 +41,10 @@ void RayTracingModel::buildLightBuffer()
 
         glm::mat4 xform = instanceTransforms[meshIdx];
 
+        // Same emission formula as path_tracing.slang (materials[lt.matIndex])
+        const glm::vec4 &emission = materials[hitSBTRecords[meshIdx].materialIndex].emission;
+        glm::vec3 radiance = glm::vec3(emission) * emission.a;
+
         for (int t = 0; t < triCount; t++)
         {
             glm::uvec3 tri = indices[iOff + t];
@@ -55,6 +60,8 @@ void RayTracingModel::buildLightBuffer()
             lt.matIndex = hitSBTRecords[meshIdx].materialIndex;
             lt.instanceIndex = static_cast<int>(meshIdx);
             lights.push_back(lt);
+
+            worldLightTriangles.push_back(WorldLightTriangle{v0, v1, v2, area, radiance});
         }
     }
 
@@ -66,6 +73,49 @@ void RayTracingModel::buildLightBuffer()
         device, sizeof(LightTriangle) * lights.size(),
         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
     lightBuffer->update(lights.data());
+}
+
+// --- Scene bounds (CPU only) ---
+
+void RayTracingModel::computeSceneBounds()
+{
+    bool any = false;
+    glm::vec3 mn(0.0f);
+    glm::vec3 mx(0.0f);
+
+    for (size_t meshIdx = 0; meshIdx < hitSBTRecords.size(); meshIdx++)
+    {
+        size_t vBegin = static_cast<size_t>(hitSBTRecords[meshIdx].vertexOffset);
+        size_t vEnd = (meshIdx + 1 < hitSBTRecords.size())
+                          ? static_cast<size_t>(hitSBTRecords[meshIdx + 1].vertexOffset)
+                          : vertices.size();
+
+        const glm::mat4 &xform = instanceTransforms[meshIdx];
+        for (size_t v = vBegin; v < vEnd; v++)
+        {
+            glm::vec3 p = glm::vec3(xform * glm::vec4(vertices[v], 1.0f));
+            if (!any)
+            {
+                mn = p;
+                mx = p;
+                any = true;
+            }
+            else
+            {
+                mn = glm::min(mn, p);
+                mx = glm::max(mx, p);
+            }
+        }
+    }
+
+    sceneBoundsMin = mn;
+    sceneBoundsMax = mx;
+}
+
+void RayTracingModel::getSceneBounds(glm::vec3 &mn, glm::vec3 &mx) const
+{
+    mn = sceneBoundsMin;
+    mx = sceneBoundsMax;
 }
 
 // --- Instance transform buffer ---
@@ -421,6 +471,7 @@ void RayTracingModel::buildAccelerationStructures()
     buildInstanceTransformBuffer();
     buildMeshInfoBuffer();
     buildSurfaceSampler();
+    computeSceneBounds();
     finishBuild = true;
 }
 

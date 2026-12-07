@@ -35,9 +35,14 @@ private:
     std::unique_ptr<StorageBufferResource> instanceTransformBuffer;
     std::unique_ptr<StorageBufferResource> meshInfoBuffer;
     std::unique_ptr<StorageBufferResource> surfaceTriangleBuffer;
+
     int lightCount{0};
     int surfaceTriangleCount{0};
     float totalSurfaceArea{0.0f};
+    std::vector<WorldLightTriangle> worldLightTriangles;
+
+    glm::vec3 sceneBoundsMin{0.0f};
+    glm::vec3 sceneBoundsMax{0.0f};
 
     std::vector<VkAccelerationStructureKHR> blas;
     std::vector<std::unique_ptr<StorageBufferResource>> blasBuffers;
@@ -61,6 +66,7 @@ private:
     void buildInstanceTransformBuffer();
     void buildMeshInfoBuffer();
     void buildSurfaceSampler();
+    void computeSceneBounds();
 
 public:
     RayTracingModel(Device &_d);
@@ -82,6 +88,11 @@ public:
     int getSurfaceTriangleCount() const { return surfaceTriangleCount; }
     float getTotalSurfaceArea() const { return totalSurfaceArea; }
     const std::vector<HitSBTRecord> &getHitSBTRecords() const { return hitSBTRecords; }
+
+    // World-space emissive triangles, same order as the GPU light buffer; size == getLightCount()
+    const std::vector<WorldLightTriangle> &getWorldLightTriangles() const { return worldLightTriangles; }
+    // World-space AABB of all mesh vertices after instanceTransforms; (0,0,0)-(0,0,0) for an empty scene
+    void getSceneBounds(glm::vec3 &mn, glm::vec3 &mx) const;
 
     // stageFlags: which shader stages need access (e.g. RAYGEN|CLOSEST_HIT for RT, COMPUTE for wavefront)
     // includeMeshInfo: append meshInfoBuffer binding/info (needed for ray-query-based passes)

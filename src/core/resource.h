@@ -2,6 +2,8 @@
 
 #include "device.h"
 
+#include <vector>
+
 class ImageResource
 {
 private:
@@ -9,16 +11,22 @@ private:
     VkFormat format;
     VkExtent2D extent;
     VkImageAspectFlags aspectMask;
+    uint32_t mipLevels;
 
     VkImage image;
     VkDeviceMemory imageMemory;
-    VkImageView imageView;
+    VkImageView imageView; // covers all mip levels
     VkSampler sampler;
+
+    // Lazily created single-level views (baseMipLevel = i, levelCount = 1).
+    // Entries stay VK_NULL_HANDLE until requested via getMipImageView(i).
+    std::vector<VkImageView> mipImageViews;
 
 public:
     ImageResource(Device &_d, VkFormat _f, VkExtent2D _e, VkImageUsageFlags usage,
                   VkImageAspectFlags _aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-                  VkBool32 compareEnable = VK_FALSE, VkCompareOp compareOp = VK_COMPARE_OP_NEVER);
+                  VkBool32 compareEnable = VK_FALSE, VkCompareOp compareOp = VK_COMPARE_OP_NEVER,
+                  uint32_t _mipLevels = 1);
     ~ImageResource();
 
     ImageResource(const ImageResource &) = delete;
@@ -26,9 +34,13 @@ public:
 
     VkExtent2D getExtent() const { return extent; }
     VkFormat getFormat() const { return format; }
+    uint32_t getMipLevels() const { return mipLevels; }
     VkImage getImage() const { return image; }
     VkImageView getImageView() const { return imageView; }
     VkSampler getSampler() const { return sampler; }
+
+    // Returns a view of mip `level` only. Created on first use and owned by this resource.
+    VkImageView getMipImageView(uint32_t level);
 };
 
 class StorageBufferResource
