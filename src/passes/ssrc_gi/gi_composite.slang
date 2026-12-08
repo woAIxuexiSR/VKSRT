@@ -331,9 +331,14 @@ bool giFinalComposePixel(CameraDescription C, uint2 DispatchID)
 
     // Intermediate result: diffuse radiance without emission (read by the screen traces and
     // SSRC_ResolveHitLightingFromScreenHistory of the next frame before GIDenoiseStage clears
-    // it).
-    g_RW_HistoryDiffuseRadianceWithoutEmission[DispatchID] = RadianceW;
-    const bool bHistoryFinite = giLightingIsFinite(RadianceW);
+    // it). Metal and glass pixels add their specular reflection as diffuse here
+    // (giIndirectDiffuseAlbedo minus the diffuse albedo, 0 for the other types), so probe rays
+    // that hit them see the light they pass on; radiance below does not include it.
+    float4 HistoryW = RadianceW;
+    const float3 SpecularAsDiffuse = giIndirectDiffuseAlbedo(M) - M.Albedo;
+    HistoryW.rgb += (DirectIllumination + IndirectIllumination) * EvaluateLambertian(SpecularAsDiffuse);
+    g_RW_HistoryDiffuseRadianceWithoutEmission[DispatchID] = HistoryW;
+    const bool bHistoryFinite = giLightingIsFinite(HistoryW);
 
     // 3. Glossy / specular, split-sum approximation. Three levels from rough to smooth:
     //    below kLowRoughnessThreshold the fine reflection, up to kMidRoughnessThreshold a blend of

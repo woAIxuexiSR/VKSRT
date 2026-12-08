@@ -18,6 +18,8 @@
 //         MAT_EMISSIVE     0                  0                          Emission carries the radiance;
 //                                                                        path_tracing.slang:156-195 stops
 //                                                                        at emitters, so no bounce
+//       Indirect transport (the radiance caches) uses giIndirectDiffuseAlbedo instead, which
+//       gives MAT_METAL and MAT_DIELECTRIC a diffuse albedo of F0 + (1 - F0) / 21.
 //     - Bsdf: a VKSRT Material handed to brdfEval / brdfSample / brdfPdf (EvaluateBSDFDotNL,
 //       SampleBDSF, EvaluateBSDFPdf). From giMakeMaterial it is the scene material itself; from
 //       the G-buffer it is reconstructed (see giDecodeGBufferMaterial).
@@ -213,6 +215,21 @@ public bool giHasDiffuseLobe(GIMaterial M)
 public bool giHasSpecularLobe(GIMaterial M)
 {
     return any(M.F0 > 0.0f);
+}
+
+// Diffuse albedo used for indirect transport, i.e. what the radiance caches (hash grid cells,
+// the screen history of history_diffuse_radiance_without_emission) see. The caches only carry
+// view-independent diffuse radiance, so a surface without a diffuse lobe would act as a black
+// absorber for the light it reflects onto other surfaces. MAT_METAL and MAT_DIELECTRIC
+// (Metallic = 1) therefore reflect diffusely with the cosine-weighted hemispherical average of
+// Schlick's Fresnel term, F0 + (1 - F0) / 21; the reflection direction is lost, the energy and
+// colour are kept. Glass transmission is still missing. MAT_LAMBERTIAN and MAT_EMISSIVE
+// (Metallic = 0) keep M.Albedo. Not used for what the camera sees: metals still show only their
+// specular term on screen.
+public float3 giIndirectDiffuseAlbedo(GIMaterial M)
+{
+    const float3 SpecularAverage = M.F0 + (1.0f - M.F0) * (1.0f / 21.0f);
+    return M.Albedo + M.Metallic * SpecularAverage;
 }
 // Perfect mirror (MAT_METAL below DELTA_ROUGHNESS_THRESHOLD, glass at roughness 0): the
 // reflection direction is the mirror direction.

@@ -1200,9 +1200,9 @@ void TraceShadowRaysNoIndirection(uint3 DispatchThreadID : SV_DispatchThreadID)
 // probe update ray of shadow ray i (DI ray buffer):
 //   Radiance   valid ray: contribution x visible x EvaluateLambertian(albedo), visible =
 //              !bHit || GetSSRCShadowTestDistance(i) < flags distance, albedo = the cached hit
-//              material of r (ray_to_trace_result[r].x, the diffuse albedo; 0 for metal, glass
-//              and emitters). Invalid ray (no light sample): 0. Lambertian only for secondary
-//              vertices.
+//              material of r (ray_to_trace_result[r].x, giIndirectDiffuseAlbedo: the diffuse
+//              albedo, the averaged Fresnel term for metal and glass, 0 for emitters). Invalid
+//              ray (no light sample): 0. Lambertian only for secondary vertices.
 //   cache      resolve_bucket_and_cell_offset[r] valid and the slot's tile index valid: the tile
 //              is touched (timestamp = FrameIndex + 1; queued once per frame on
 //              update_tile_list / HASH_UPDATE_TILE_COUNT for SSRC_FilterHashGrids) and Radiance

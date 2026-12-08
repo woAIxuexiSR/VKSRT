@@ -465,7 +465,7 @@ public bool IsMaterialValid(GIMaterial M)
 
 // Hit material cached in ray_to_trace_result.x by the probe update ray trace:
 // Albedo + perceptual roughness as unorm8x4. Secondary vertices are shaded as Lambertian with
-// this albedo; pass GIMaterial.Albedo (the diffuse lobe of giMakeMaterial).
+// this albedo; pass giIndirectDiffuseAlbedo(M) (gi_material).
 public uint PackCachedMaterial(float3 Albedo, float Roughness)
 {
     return packUnorm8x4Safe(float4(Albedo, Roughness));

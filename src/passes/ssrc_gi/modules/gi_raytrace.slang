@@ -244,8 +244,9 @@ public float3 giFetchScreenRayOrigin(CameraDescription C, int RayIndex, out int2
 //   ray_to_trace_flags   hit: hit bit | hit distance (rq.CommittedRayT(), from the probe
 //                        position); miss: TMax without the hit bit
 //   ray_to_trace_result  hit only: x = PackCachedMaterial(albedo, perceptual roughness) of the
-//                        hit material (GIMaterial of giMakeMaterial: the diffuse albedo, 0 for
-//                        metal, glass and emitters, see gi_common PackCachedMaterial),
+//                        hit material, with albedo = giIndirectDiffuseAlbedo (the diffuse
+//                        albedo; metal and glass reflect with their averaged Fresnel term,
+//                        emitters 0),
 //                        y = packNormal(geometric normal facing the ray origin); a miss keeps the
 //                        value SSRC_SampleProbeUpdateRays wrote (0)
 // A committed hit at distance exactly 0 counts as a miss.
@@ -320,7 +321,7 @@ public void traceRays<let MODE : uint, let INDIRECT : bool>(uint DispatchID, uin
         {
             const GIMaterial M = giMakeMaterial(SceneMaterial, Hit.geometricNormal);
             g_RWRayToTraceResultBuffer[uint(RayIndex)] =
-                uint2(PackCachedMaterial(M.Albedo, M.Roughness), packNormal(Hit.geometricNormal));
+                uint2(PackCachedMaterial(giIndirectDiffuseAlbedo(M), M.Roughness), packNormal(Hit.geometricNormal));
         }
         else
         {
