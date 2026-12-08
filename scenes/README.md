@@ -80,6 +80,18 @@ Tree-based branching path tracer for stylized rendering. Supports nonlinear styl
 | `vramBudgetMB` | int | 4096 | VRAM budget (MB) for vertex buffer tiling |
 | `scene` | object | cornell_box | Scene specification |
 
+### `ssrc_gi` — Screen-Space Radiance Cache GI
+
+Real-time dynamic GI based on AMD Capsaicin GI-1.0 (screen-space radiance cache: world-space hash grid + screen-space probes, compute + ray query). Outputs an HDR image; use the chain `ssrc_gi -> tonemap -> fxaa -> blit` and do not add `taa`. Lights are the scene's emissive triangles. Needs a device that can force a 32-wide subgroup and supports ray query; otherwise startup fails with the failed check. Each stage has an ImGui panel (switches, parameters, GPU time).
+
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `reflection_enabled` | bool | true | Glossy reflections (Stage 5) |
+| `use_adaptive_probes` | bool | false | Add adaptive probes on top of the uniform probe grid |
+| `offline_warmup_frames` | uint | 64 | Frames rendered before `--offline` starts accumulating, so caches and history converge |
+| `debug_channel` | string | "none" | Show an intermediate buffer instead of the final image (names listed in the panel) |
+| ... | | | Resource limits, per-stage switches (`stage_*_enabled`) and other tuning fields; see `ssrc_gi.json` and `src/passes/ssrc_gi/gi_config.h` |
+
 ### `taa` — Temporal Anti-Aliasing
 
 Frame accumulation with reprojection and neighborhood clamping.
@@ -156,6 +168,7 @@ Passes that load a scene accept a `scene` object in `params`:
 | `ray_tracing.json` | ray_tracing -> tonemap -> blit |
 | `path_tracing.json` | path_tracing -> taa -> bilateral -> tonemap -> blit |
 | `path_tracing_fxaa.json` | path_tracing -> tonemap -> fxaa -> blit |
+| `ssrc_gi.json` | ssrc_gi -> tonemap -> fxaa -> blit (1280x720) |
 | `light_tracing.json` | light_tracing -> taa -> tonemap -> blit |
 | `wavefront_pt.json` | wavefront_pt -> taa -> bilateral -> tonemap -> blit |
 | `branch_pt.json` | branch_pt -> taa -> tonemap -> blit |

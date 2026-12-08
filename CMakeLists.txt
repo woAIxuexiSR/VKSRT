@@ -34,18 +34,33 @@ set(SLANG_NEURAL_DIR "${CMAKE_SOURCE_DIR}/src/shaders/neural")
 file(GLOB SLANG_SHARED_MODULES CONFIGURE_DEPENDS "${SLANG_SHARED_DIR}/*.slang")
 file(GLOB SLANG_NEURAL_MODULES CONFIGURE_DEPENDS "${SLANG_NEURAL_DIR}/*.slang")
 
+# ssrc_gi import-only modules (src/passes/ssrc_gi/modules/, never compiled on their own) and
+# gi_constants.h, the #define header shared by the GI C++ code and Slang (#included, so the
+# *.slang glob misses it; globbing its literal path re-runs configure if it is recreated).
+set(SSRC_GI_PASS_DIR "${CMAKE_SOURCE_DIR}/src/passes/ssrc_gi")
+set(SSRC_GI_MODULE_DIR "${SSRC_GI_PASS_DIR}/modules")
+file(GLOB SSRC_GI_MODULES CONFIGURE_DEPENDS "${SSRC_GI_MODULE_DIR}/*.slang")
+file(GLOB SSRC_GI_HEADERS CONFIGURE_DEPENDS "${SSRC_GI_PASS_DIR}/gi_constants.h")
+
 # Helper: compile a single .slang file to .spv.
-#   SLANG_FILE:   absolute path to input .slang
-#   OUT_SPV:      absolute path to output .spv
-#   ENTRIES:      optional list of entry point names (empty = slangc default single entry)
-#   PROFILE:      optional slangc profile (e.g. glsl_460). Omit for RT shaders - slangc
-#                 will infer capabilities from entry points; forcing glsl_460 on RT
-#                 shaders drops capabilities silently and produces broken SPV.
+#   SLANG_FILE:    absolute path to input .slang
+#   OUT_SPV:       absolute path to output .spv
+#   ENTRIES:       optional list of entry point names (empty = slangc default single entry)
+#   PROFILE:       optional slangc profile (e.g. glsl_460). Omit for RT shaders - slangc
+#                  will infer capabilities from entry points; forcing glsl_460 on RT
+#                  shaders drops capabilities silently and produces broken SPV.
+#   EXTRA_FLAGS:   optional extra slangc arguments, appended after the entry flags.
+#   EXTRA_DEPENDS: optional extra files whose changes trigger recompilation.
+#   REMOVE_STALE_OUTPUT: delete OUT_SPV before running slangc. A failed slangc run leaves
+#                  the previous .spv in place and MSBuild then treats it as up to date on
+#                  the next build; deleting it first makes every later build retry.
+# Callers that pass none of EXTRA_* / REMOVE_STALE_OUTPUT get the plain slangc command.
 # Output is appended to SPIRV_BINARY_FILES in the caller's scope.
 function(compile_slang_shader SLANG_FILE OUT_SPV)
+    set(options REMOVE_STALE_OUTPUT)
     set(oneValueArgs PROFILE)
-    set(multiValueArgs ENTRIES)
-    cmake_parse_arguments(SS "" "${oneValueArgs}" "${multiValueArgs}" ${ARGN})
+    set(multiValueArgs ENTRIES EXTRA_FLAGS EXTRA_DEPENDS)
+    cmake_parse_arguments(SS "${options}" "${oneValueArgs}" "${multiValueArgs}" ${ARGN})
 
     get_filename_component(SLANG_DIR ${SLANG_FILE} DIRECTORY)
     get_filename_component(SLANG_NAME ${SLANG_FILE} NAME)
@@ -61,15 +76,24 @@ function(compile_slang_shader SLANG_FILE OUT_SPV)
         set(PROFILE_FLAGS -profile ${SS_PROFILE})
     endif()
 
+    # `remove` rather than `rm`: cmake_minimum_required is 3.16 and `rm` needs 3.17.
+    set(REMOVE_STALE_COMMAND "")
+    if(SS_REMOVE_STALE_OUTPUT)
+        set(REMOVE_STALE_COMMAND COMMAND ${CMAKE_COMMAND} -E remove -f "${OUT_SPV}")
+    endif()
+
     add_custom_command(
         OUTPUT ${OUT_SPV}
         COMMAND ${CMAKE_COMMAND} -E make_directory "${OUT_DIR}"
+        ${REMOVE_STALE_COMMAND}
         COMMAND ${SLANGC_EXECUTABLE} ${SLANG_FILE}
                 -I${SLANG_DIR} -I${SLANG_SHARED_DIR} -I${SLANG_NEURAL_DIR}
                 ${PROFILE_FLAGS} -target spirv
                 ${ENTRY_FLAGS}
+                ${SS_EXTRA_FLAGS}
                 -o ${OUT_SPV}
         DEPENDS ${SLANG_FILE} ${SLANG_SHARED_MODULES} ${SLANG_NEURAL_MODULES}
+                ${SS_EXTRA_DEPENDS}
         COMMENT "Compiling ${SLANG_NAME} to SPIR-V"
     )
     set(SPIRV_BINARY_FILES ${SPIRV_BINARY_FILES} ${OUT_SPV} PARENT_SCOPE)
@@ -95,10 +119,97 @@ foreach(RT_SHADER ${RT_MULTI_ENTRY_SHADERS})
         ENTRIES raygenMain missMain closestHitMain)
 endforeach()
 
-# Single-entry pass shaders: glob everything under src/passes, skip RT multi-entry files.
+# Compute multi-entry shaders: several compute kernels in one .slang file, compiled into a
+# single build/shaders/<path>.spv. Each item is one quoted string holding the path under
+# src/passes/ (no extension) followed by the file's entry names, separated by whitespace
+# (newlines allowed), e.g.
+#     "ssrc_gi/gi_scan GIScanSum"
+#     "ssrc_gi/gi_gbuffer
+#         GIClearCounters GIGenerateDispatchIndirect"
+# Every entry needs [shader("compute")]. If a listed entry is missing from the file, slangc
+# exits non-zero naming it ("no function found matching entry point name 'X'") and the
+# build fails; REMOVE_STALE_OUTPUT keeps it failing on later builds too. No PROFILE
+# glsl_460 (same reason as RT); -fvk-use-entrypoint-name keeps each OpEntryPoint name
+# equal to its Slang function name, which C++ passes as pName.
+set(COMPUTE_MULTI_ENTRY_SHADERS
+    "ssrc_gi/gi_gbuffer
+        GIClearCounters GIGenerateDispatchIndirect GBufferPrimaryRays
+        FilterDepth GenerateNearHZB ReconstructNormals"
+    "ssrc_gi/gi_direct
+        UpdateLightHeaders InjectLights SampleLightRays
+        TraceRaysInScreenSpace CompactRayTraces TraceShadowRays
+        ResolveDirectLighting SpatialFilterDirectIllumination"
+    "ssrc_gi/gi_hashgrid_kernels
+        SSRC_ResetHashGrids SSRC_ReInsertHashGridTiles
+        SSRC_PrepareClearNewHashGridTileCells SSRC_ClearNewHashGridTileCells
+        SSRC_FilterHashGrids"
+    "ssrc_gi/gi_probe_kernels
+        SSRC_AllocateUniformProbes SSRC_AllocateAdaptiveProbes SSRC_PrepareProbeProcessing
+        SSRC_ReprojectProbeHistory SSRC_AllocateProbeUpdateRays SSRC_SetRayCounts SSRC_SampleProbeUpdateRays
+        TraceRaysInScreenSpaceForSSRC TraceProbeUpdateRays SSRC_ResolveRayDepths
+        SSRC_ResolveHitLightingFromScreenHistory SSRC_SampleLightRays
+        TraceShadowRaysNoIndirection SSRC_ResolveHitDirectLightingFromTraceResult
+        SSRC_ResolveProbeUpdateRayRadianceFromCells SSRC_UpdateProbes SSRC_FilterProbes
+        SSRC_PadProbeTextureEdges"
+    "ssrc_gi/gi_integrate SSRC_Integrate FixupIndirectRadianceHoles"
+    "ssrc_gi/gi_reflection
+        SpawnReflectionRays TraceRaysInScreenSpaceForReflection TraceReflectionRays
+        ResolveReflectionTraceResults SpatialFilterReflection TemporalDenoiseReflection"
+    "ssrc_gi/gi_scan GIScanSum"
+    "ssrc_gi/gi_composite TemporalDenoiseLighting FinalComposition"
+    "ssrc_gi/gi_brdf_lut GenerateShadingLUT"
+    "ssrc_gi/gi_debug
+        GISelfTestSubgroup1D32 GISelfTestSubgroup1D256 GISelfTestSubgroup1D64
+        GISelfTestSubgroup2D16 GISelfTestSubgroup2D8 GIUniformEcho
+        GISelfTestHashKey GISelfTestQuant GISelfTestOcta
+        GIDebugVisualizeChannel GIMeanLuminance
+        Debug_SSRC_VisualizeProbes Debug_SSRC_PrepareVisualizeProbeUpdateRays"
+)
+
+# Split one COMPUTE_MULTI_ENTRY_SHADERS item into its path and entry names.
+function(parse_compute_multi_entry ITEM OUT_REL OUT_ENTRIES)
+    string(STRIP "${ITEM}" ITEM)
+    string(REGEX REPLACE "[ \t\r\n]+" ";" PARTS "${ITEM}")
+    list(LENGTH PARTS PART_COUNT)
+    if(PART_COUNT LESS 2)
+        message(FATAL_ERROR
+            "COMPUTE_MULTI_ENTRY_SHADERS item \"${ITEM}\" needs a path and at least one entry name")
+    endif()
+    list(GET PARTS 0 REL)
+    list(SUBLIST PARTS 1 -1 ENTRIES)
+    set(${OUT_REL} ${REL} PARENT_SCOPE)
+    set(${OUT_ENTRIES} ${ENTRIES} PARENT_SCOPE)
+endfunction()
+
+# Absolute-path set of compute multi-entry files, skipped by the single-entry loop below.
+set(COMPUTE_MULTI_ENTRY_ABS "")
+foreach(CS_ITEM ${COMPUTE_MULTI_ENTRY_SHADERS})
+    parse_compute_multi_entry("${CS_ITEM}" CS_REL CS_ENTRIES)
+    set(CS_SLANG "${CMAKE_SOURCE_DIR}/src/passes/${CS_REL}.slang")
+    if(NOT EXISTS "${CS_SLANG}")
+        message(FATAL_ERROR "COMPUTE_MULTI_ENTRY_SHADERS: ${CS_SLANG} does not exist")
+    endif()
+    list(APPEND COMPUTE_MULTI_ENTRY_ABS ${CS_SLANG})
+endforeach()
+
+foreach(CS_ITEM ${COMPUTE_MULTI_ENTRY_SHADERS})
+    parse_compute_multi_entry("${CS_ITEM}" CS_REL CS_ENTRIES)
+    set(CS_SLANG "${CMAKE_SOURCE_DIR}/src/passes/${CS_REL}.slang")
+    set(CS_SPV   "${CMAKE_BINARY_DIR}/shaders/${CS_REL}.spv")
+    set(CS_DEPENDS ${SSRC_GI_MODULES} ${SSRC_GI_HEADERS})
+    compile_slang_shader(${CS_SLANG} ${CS_SPV}
+        ENTRIES ${CS_ENTRIES}
+        EXTRA_FLAGS -I${SSRC_GI_MODULE_DIR} -fvk-use-entrypoint-name
+        EXTRA_DEPENDS ${CS_DEPENDS}
+        REMOVE_STALE_OUTPUT)
+endforeach()
+
+# Single-entry pass shaders: glob everything under src/passes, skip RT and compute
+# multi-entry files and the ssrc_gi import-only modules (src/passes/ssrc_gi/modules/).
+set(SINGLE_ENTRY_SKIP ${RT_MULTI_ENTRY_ABS} ${COMPUTE_MULTI_ENTRY_ABS} ${SSRC_GI_MODULES})
 file(GLOB_RECURSE SLANG_FILES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/passes/*.slang")
 foreach(SLANG ${SLANG_FILES})
-    list(FIND RT_MULTI_ENTRY_ABS ${SLANG} IDX)
+    list(FIND SINGLE_ENTRY_SKIP ${SLANG} IDX)
     if(NOT IDX EQUAL -1)
         continue()
     endif()

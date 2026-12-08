@@ -1,0 +1,51 @@
+{
+  "window": { "width": 1280, "height": 720 },
+  "scene": {
+    "type": "cornell_box"
+  },
+  "passes": [
+    {
+      "type": "ssrc_gi",
+      "params": {
+        "max_num_rays": 2097152,
+        "max_num_probe_update_rays": 1048576,
+        "hash_grid_max_num_tiles": 32768,
+        "max_num_probes": 16384,
+        "sky_radiance": [0.0, 0.0, 0.0],
+        "secondary_vertex_radiance_clamp": 100.0,
+        "reflection_enabled": true,
+        "reflection_max_roughness": 0.4,
+        "use_ssrt": true,
+        "use_adaptive_probes": false,
+        "fixed_rays_per_probe": 64,
+        "hash_grid_reset": false,
+        "convergence_frames": 64,
+        "convergence_luminance_threshold": 0.005,
+        "offline_warmup_frames": 64,
+        "all_barriers_full": false,
+        "stage_gbuffer_enabled": true,
+        "stage_direct_enabled": true,
+        "stage_hash_grid_enabled": true,
+        "stage_probe_enabled": true,
+        "stage_integrate_enabled": true,
+        "stage_reflection_enabled": true,
+        "stage_denoise_enabled": true,
+        "debug_channel": "none",
+        "debug_hzb_mip": 0,
+        "debug_light_grid_cascade": 2,
+        "debug_visualize_probes": false,
+        "debug_visualize_probe_update_rays": false
+      }
+    },
+    { "type": "tonemap" },
+    {
+      "type": "fxaa",
+      "params": {
+        "reduce_min": 0.0078125,
+        "reduce_mul": 0.125,
+        "span_max": 8.0
+      }
+    },
+    { "type": "blit" }
+  ]
+}
