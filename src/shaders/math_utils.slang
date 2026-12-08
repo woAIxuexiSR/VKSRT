@@ -160,3 +160,258 @@ public float3 fresnelSchlickVec3(float cosTheta, float3 F0)
     float x5 = x * x * x * x * x;
     return F0 + (float3(1.0) - F0) * x5;
 }
+
+// ============================================================
+// Constants
+// ============================================================
+
+public static const float QUARTER_PI  = 0.78539816339744830961566084581988f;  // pi/4
+public static const float HALF_PI     = 1.5707963267948966192313216916398f;   // pi/2
+public static const float TWO_PI      = 6.283185307179586476925286766559f;    // 2pi
+public static const float FOUR_PI     = 12.566370614359172953850573533118f;   // 4pi
+public static const float INV_TWO_PI  = 0.15915494309189533576888376337251f;  // 1/(2pi)
+public static const float INV_FOUR_PI = 0.07957747154594766788444188168626f;  // 1/(4pi)
+
+public static const uint UINT_MAX = 0xFFFFFFFFu;
+public static const int  INT_MAX  = 2147483647;
+public static const int  INT_MIN  = -2147483647 - 1;
+
+public static const float FLT_MAX     = 3.402823466e+38f;
+public static const float FLT_MIN     = 1.175494351e-38f;
+public static const float FLT_EPSILON = 1.192092896e-07f;
+
+// ============================================================
+// Scalar / vector helpers
+// ============================================================
+
+public float squared(float x)
+{
+    return x * x;
+}
+
+// Clamp to [0, 1)
+public float saturateDown(float value)
+{
+    return clamp(value, 0.0f, 1.0f - FLT_EPSILON);
+}
+public float2 saturateDown(float2 value)
+{
+    return clamp(value, float2(0.0f), float2(1.0f - FLT_EPSILON));
+}
+public float3 saturateDown(float3 value)
+{
+    return clamp(value, float3(0.0f), float3(1.0f - FLT_EPSILON));
+}
+public float4 saturateDown(float4 value)
+{
+    return clamp(value, float4(0.0f), float4(1.0f - FLT_EPSILON));
+}
+
+// Clamp to (0, 1]
+public float saturateUp(float value)
+{
+    return clamp(value, FLT_EPSILON, 1.0f);
+}
+public float2 saturateUp(float2 value)
+{
+    return clamp(value, float2(FLT_EPSILON), float2(1.0f));
+}
+
+// Barycentric interpolation of three vertex attributes; uv = (b1, b2), b0 = 1 - b1 - b2.
+public float interpolateBarycentrics(float a, float b, float c, float2 uv)
+{
+    return a * (1.0f - uv.x - uv.y) + b * uv.x + c * uv.y;
+}
+public float3 interpolateBarycentrics(float3 a, float3 b, float3 c, float2 uv)
+{
+    return a * (1.0f - uv.x - uv.y) + b * uv.x + c * uv.y;
+}
+
+// Horizontal add of the components.
+public uint hadd(uint2 value)
+{
+    return value.x + value.y;
+}
+public uint hadd(uint3 value)
+{
+    return value.x + value.y + value.z;
+}
+public uint hadd(uint4 value)
+{
+    return value.x + value.y + value.z + value.w;
+}
+
+// ============================================================
+// Sampling (local frame, z up)
+// ============================================================
+
+public float3 uniformSampleHemisphere(float2 u)
+{
+    float2 SinCos;
+    sincos(2.0f * PI * u.x, SinCos.x, SinCos.y);
+    float Z = u.y;
+    float R = sqrt(max(1.0f - Z * Z, 0.0f));
+    return float3(R * SinCos.y, R * SinCos.x, Z);
+}
+
+public float uniformSampleHemispherePdf()
+{
+    return 1.0f / TWO_PI;
+}
+
+// z = 1 - 2 u.y, phi = 2 pi u.x (randomOnSphere above takes z from u.x and phi from u.y).
+public float3 uniformSampleSphere(float2 u)
+{
+    float2 SinCos;
+    sincos(2.0f * PI * u.x, SinCos.x, SinCos.y);
+    float Z = 1.0f - 2.0f * u.y;
+    float R = sqrt(max(1.0f - Z * Z, 0.0f));
+    return float3(R * SinCos.y, R * SinCos.x, Z);
+}
+
+public float uniformSampleSpherePdf()
+{
+    return 1.0f / FOUR_PI;
+}
+
+// Pdf (solid angle) of cosine-weighted hemisphere sampling, e.g. cosineSampleHemisphere.
+public float cosineSampleHemispherePdf(float cosTheta)
+{
+    return cosTheta * (1.0f / PI);
+}
+
+public float cosineSampleHemispherePdf(float3 direction, float3 normal)
+{
+    return max(0.0f, dot(direction, normal)) * (1.0f / PI);
+}
+
+// Hammersley point index of numSamples, with a 16-bit random offset per dimension.
+public float2 hammersley16(uint index, uint numSamples, uint2 randomBits)
+{
+    float E1 = frac(float(index) / float(numSamples) + float(randomBits.x) * (1.0f / 65536.0f));
+    float E2 = float((reversebits(index) >> 16u) ^ randomBits.y) * (1.0f / 65536.0f);
+    return float2(E1, E2);
+}
+
+// Interleaved gradient noise: high-frequency dither pattern that looks almost random without
+// banding steps, about 7 ALU operations. From "Next Generation Post Processing in Call of Duty:
+// Advanced Warfare" (Jimenez, SIGGRAPH 2014,
+// http://advances.realtimerendering.com/s2014/index.html), extended by a frame offset as in UE.
+// Returns a value in [0, 1).
+public float interleavedGradientNoise(float2 uv, float frameId)
+{
+    // magic values are found by experimentation
+    uv += frameId * (float2(47.0f, 17.0f) * 0.695f);
+
+    const float3 magic = float3(0.06711056f, 0.00583715f, 52.9829189f);
+    return frac(magic.z * frac(dot(uv, magic.xy)));
+}
+
+// ============================================================
+// Rotation / transform helpers
+// Matrices are M[row][col]; mul(M, v) treats v as a column vector.
+// ============================================================
+
+// Rotation matrix of the unit quaternion q = (x, y, z, w).
+public float3x3 evaluateRotationMatrix(float4 q)
+{
+    float3x3 R = float3x3(
+        1.0f - 2.0f * (q.y * q.y + q.z * q.z), 2.0f * (q.x * q.y - q.w * q.z), 2.0f * (q.x * q.z + q.w * q.y),
+        2.0f * (q.x * q.y + q.w * q.z), 1.0f - 2.0f * (q.x * q.x + q.z * q.z), 2.0f * (q.y * q.z - q.w * q.x),
+        2.0f * (q.x * q.z - q.w * q.y), 2.0f * (q.y * q.z + q.w * q.x), 1.0f - 2.0f * (q.x * q.x + q.y * q.y)
+    );
+    return R;
+}
+
+// S * R
+public float3x3 getScaleRotationTransform(float3 scale, float4 rotation)
+{
+    // Scaling matrix
+    float3x3 S = float3x3(
+        scale.x, 0.0f, 0.0f,
+        0.0f, scale.y, 0.0f,
+        0.0f, 0.0f, scale.z
+    );
+    // Rotation matrix
+    float3x3 R = evaluateRotationMatrix(rotation);
+    return mul(S, R);
+}
+
+// R * S
+public float3x3 getRotationScaleTransform(float4 rotation, float3 scale)
+{
+    // Rotation matrix
+    float3x3 R = evaluateRotationMatrix(rotation);
+    // Scaling matrix
+    float3x3 S = float3x3(
+        scale.x, 0.0f, 0.0f,
+        0.0f, scale.y, 0.0f,
+        0.0f, 0.0f, scale.z
+    );
+    return mul(R, S);
+}
+
+public float3 quaternionRotate(float3 v, float4 quaternion)
+{
+    float3 q = quaternion.xyz;
+    float3 t = 2.0f * cross(q, v);
+    return v + quaternion.w * t + cross(q, t);
+}
+
+public float4 quaternionConjugate(float4 quaternion)
+{
+    return float4(-quaternion.x, -quaternion.y, -quaternion.z, quaternion.w);
+}
+
+public float3 quaternionInverseRotate(float3 v, float4 quaternion)
+{
+    float4 Conjugate = quaternionConjugate(quaternion);
+    return quaternionRotate(v, Conjugate);
+}
+
+// mul(transform, float4(position, 1)) followed by the perspective divide; with max1 the divisor is
+// max(w, 1).
+public float3 transformPointWithPerspectiveDivide(float4x4 transform, float3 position, bool max1 = false)
+{
+    float4 Homogeneous = mul(transform, float4(position, 1.0f));
+    if (!max1)
+        return Homogeneous.xyz / Homogeneous.w;
+    else
+        return Homogeneous.xyz / max(Homogeneous.w, 1.0f);
+}
+
+// Transform a direction by the linear part of an affine 3x4 matrix (w = 0, no translation).
+// Unlike transformNormal this is not the inverse transpose.
+public float3 transformVector(float3x4 transform, float3 v)
+{
+    return mul(transform, float4(v, 0.0f)).xyz;
+}
+
+public float3 transformVector(float3x3 transform, float3 v)
+{
+    return mul(transform, v);
+}
+
+// ============================================================
+// Radiometry
+// ============================================================
+
+// Map color to radiance (using a simple inverse gamma correction)
+public float3 colorToRadiance(float3 color, float gamma = 2.2f)
+{
+    return pow(color, float3(gamma));
+}
+
+// Map radiance to color (using a simple gamma correction)
+public float3 radianceToColor(float3 radiance, float gamma = 2.2f)
+{
+    return pow(radiance, float3(1.0f / gamma));
+}
+
+// Equal-weight RGB average (1/3 each). Not photometric luminance: use Rec. 709 weights
+// (0.2126, 0.7152, 0.0722) when that is needed. GI uses this as its luminance measure;
+// GILightData::luminance on the C++ side uses the same weights.
+public float rgbAverage(float3 radiance)
+{
+    return dot(radiance, float3(0.33333333f, 0.33333333f, 0.33333333f));
+}
